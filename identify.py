@@ -338,14 +338,30 @@ def draw(canvas, page, color_name, hostname, info):
 
 # --- Framebuffer (copied from thunderstruck.py) -------------------------
 
+def splitter_screen():
+    """SPLITTER (2026-11-28): on a Pi 5's second HDMI port, STRINGS sets
+    SPLITTER_SCREEN to a JSON (path/width/height/bpp/stride) describing the
+    shared-memory screen to draw into instead of /dev/fb0. None otherwise."""
+    path = os.environ.get("SPLITTER_SCREEN")
+    if not path:
+        return None
+    import json
+    return json.loads(Path(path).read_text())
+
+
 class FrameBuffer:
     def __init__(self, dev="/dev/fb0"):
-        sys_dir = Path("/sys/class/graphics") / Path(dev).name
-        self.width, self.height = (int(x) for x in (sys_dir / "virtual_size").read_text().split(","))
-        self.bpp = int((sys_dir / "bits_per_pixel").read_text())
+        split = splitter_screen()
+        if split:
+            dev = split["path"]
+            self.width, self.height, self.bpp = split["width"], split["height"], split["bpp"]
+        else:
+            sys_dir = Path("/sys/class/graphics") / Path(dev).name
+            self.width, self.height = (int(x) for x in (sys_dir / "virtual_size").read_text().split(","))
+            self.bpp = int((sys_dir / "bits_per_pixel").read_text())
         if self.bpp not in (16, 32):
             raise RuntimeError(f"Unsupported framebuffer depth: {self.bpp}bpp")
-        self.stride = int((sys_dir / "stride").read_text())
+        self.stride = split["stride"] if split else int((sys_dir / "stride").read_text())
         self.row_bytes = self.width * self.bpp // 8
         self.fd = os.open(dev, os.O_RDWR)
         self.mm = mmap.mmap(self.fd, self.stride * self.height, mmap.MAP_SHARED,
