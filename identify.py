@@ -15,7 +15,11 @@ rewrites CONTROL_PATH to flip the page or color, which this picks up
 within a quarter second without restarting.
 
 QUAD (the 2x2 wall's 1024x768 frame) splits into four quadrants, one
-per CRT, labeled Q1-Q4; page 2 repeats the full info in each.
+per CRT, labeled QTL/QTR/QBL/QBR (quad top/bottom left/right -- renamed
+from Q1-Q4 2026-11-28 so they can't be mixed up with QUAD-0/QUAD-1, the
+Pi's two HDMI outputs); page 2 repeats the full info in each. On a
+SPLITTER Pi (two HDMI outputs, two pictures) each output is labeled
+<HOST>-<N>: HIDEF-0/HIDEF-1, QUAD-0/QUAD-1; the wall split stays on QUAD-0.
 
 Framebuffer/console code is copied from thunderstruck.py rather than
 shared, per this fleet's no-shared-library convention.
@@ -92,7 +96,10 @@ SHORT_NAMES = {
     "hidef": "HD",
 }
 QUAD_HOSTS = {"quad"}
-QUADRANTS = ["Q1", "Q2", "Q3", "Q4"]  # top-left, top-right, bottom-left, bottom-right
+QUADRANTS = ["QTL", "QTR", "QBL", "QBR"]  # top-left, top-right, bottom-left, bottom-right
+# SPLITTER hosts: label each HDMI output <name>-<N>
+SPLIT_NAMES = {"hidef": "HIDEF", "quad": "QUAD"}
+LABEL_MAX_WIDTH = 0.72  # of its region, inside title safe (80%); longer labels (HIDEF-1) shrink to fit
 
 # lsusb entries that are part of every Pi 3B+ rather than something
 # plugged in: the root hub, the two onboard USB hubs and the onboard
@@ -114,6 +121,16 @@ def host_key(hostname):
 
 def short_name(hostname):
     return SHORT_NAMES.get(host_key(hostname), hostname.upper()[:4])
+
+
+def splitter_output():
+    """Which HDMI output this copy draws on, on a SPLITTER Pi (else None):
+    N from SPLITTER_SCREEN's file name when STRINGS put us on screen N,
+    0 when SPLITTER is running here and we're on the normal fb0."""
+    m = re.search(r"splitter-(\d+)", os.environ.get("SPLITTER_SCREEN", ""))
+    if m:
+        return int(m.group(1))
+    return 0 if Path("/dev/shm/splitter-1.json").exists() else None
 
 
 def get_ip_address():
@@ -320,10 +337,16 @@ def draw(canvas, page, color_name, hostname, info):
     if page == 3:
         draw_mockup(canvas, hostname, color)
         return
-    quad = host_key(hostname) in QUAD_HOSTS
+    out = splitter_output()
+    quad = host_key(hostname) in QUAD_HOSTS and not out
     screen_h = canvas.get_height()
     rects = regions(*canvas.get_size(), quad)
-    labels = QUADRANTS if quad else [short_name(hostname)]
+    if out is not None:
+        name = f"{SPLIT_NAMES.get(host_key(hostname), short_name(hostname))}-{out}"
+        info = dict(info, hostname=f"{info['hostname']}-{out}")
+        labels = QUADRANTS if quad else [name]
+    else:
+        labels = QUADRANTS if quad else [short_name(hostname)]
     for label, rect in zip(labels, rects):
         if page == 2:
             draw_info(canvas, info_lines(label, info, quad), rect, color, screen_h)
@@ -333,7 +356,12 @@ def draw(canvas, page, color_name, hostname, info):
                 size = round(QUAD_LABEL_SIZE * rect.h / QUAD_REGION_HEIGHT)
             else:
                 size = round(LABEL_SIZE * rect.h / SD_HEIGHT)
-            blit_centered(canvas, font(size).render(label, True, color), rect)
+            surf = font(size).render(label, True, color)
+            ink_w = surf.get_bounding_rect().w
+            if ink_w > rect.w * LABEL_MAX_WIDTH:
+                size = max(8, int(size * rect.w * LABEL_MAX_WIDTH / ink_w))
+                surf = font(size).render(label, True, color)
+            blit_centered(canvas, surf, rect)
 
 
 # --- Framebuffer (copied from thunderstruck.py) -------------------------
