@@ -343,7 +343,8 @@ def draw(canvas, page, color_name, hostname, info):
     rects = regions(*canvas.get_size(), quad)
     if out is not None:
         name = f"{SPLIT_NAMES.get(host_key(hostname), short_name(hostname))}-{out}"
-        info = dict(info, hostname=f"{info['hostname']}-{out}")
+        if info:  # only page 2 gathers info (page 1 passes None)
+            info = dict(info, hostname=f"{info['hostname']}-{out}")
         labels = QUADRANTS if quad else [name]
     else:
         labels = QUADRANTS if quad else [short_name(hostname)]
